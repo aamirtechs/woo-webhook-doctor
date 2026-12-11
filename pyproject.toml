@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "woo-webhook-doctor"
+version = "1.0.0"
+description = "Offline WooCommerce webhook delivery log audit CLI: disabled webhooks, 5xx and timeouts, redirects logged as success, duplicates, missing deliveries, idle webhooks"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+
+[project.scripts]
+woo-webhook-doctor = "woo_webhook_doctor:main"
+
+[tool.setuptools]
+py-modules = ["woo_webhook_doctor"]

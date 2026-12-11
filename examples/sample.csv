@@ -1,0 +1,11 @@
+Webhook ID,Topic,Delivery URL,Order ID,Delivery Date,HTTP Response Code,Duration Seconds,Failure Count,Webhook Status
+wh_1,order.created,https://hooks.example.com/orders,5001,2026-11-28 10:00:00,200,1.2,0,active
+wh_1,order.created,https://hooks.example.com/orders,5002,2026-11-29 11:30:00,200,0.8,0,active
+wh_1,order.created,https://hooks.example.com/orders,5003,2026-11-30 09:15:00,500,2.5,1,active
+wh_1,order.created,https://hooks.example.com/orders,5004,2026-11-30 09:20:00,301,0.9,0,active
+wh_1,order.created,https://hooks.example.com/orders,5005,2026-12-01 08:05:00,0,45.0,2,active
+wh_1,order.created,https://hooks.example.com/orders,5001,2026-12-01 08:10:00,200,1.1,0,active
+wh_2,order.updated,https://hooks.example.com/updates,5006,2026-11-25 14:00:00,200,1.0,6,active
+wh_2,order.updated,https://hooks.example.com/updates,5007,2026-11-26 14:30:00,200,1.0,7,disabled
+wh_3,customer.created,https://hooks.example.com/customers,,2026-10-15 12:00:00,200,1.3,0,active
+wh_1,order.created,not-a-url,5008,2026-12-01 09:00:00,200,1.0,0,active

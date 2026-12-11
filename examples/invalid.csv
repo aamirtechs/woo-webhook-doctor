@@ -1,0 +1,2 @@
+Webhook ID,Topic,Delivery URL,Order ID,Delivery Date,HTTP Response Code,Duration Seconds,Failure Count,Webhook Status
+wh_1,order.created,https://hooks.example.com/orders,5001,not-a-date,200,1.2,0,active
