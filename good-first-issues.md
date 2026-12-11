@@ -17,7 +17,7 @@ CSV path. The CSV behavior must not change.
 
 Difficulty: easy
 
-Acceptance criteria:
+Acceptance criteria: 
 
 * A JSON sample with the same deliveries as `examples/sample.csv`
   produces the same finding count and the same findings.
@@ -41,7 +41,7 @@ must not change.
 
 Difficulty: easy
 
-Acceptance criteria:
+Acceptance criteria: 
 
 * `--webhook wh_1` on the sample shows only wh_1 deliveries and
   findings.
@@ -66,7 +66,7 @@ omitted.
 
 Difficulty: easy
 
-Acceptance criteria:
+Acceptance criteria: 
 
 * The sample report lists the 45.0 second timeout delivery first.
 * The section is omitted for an export with no duration column.
@@ -87,7 +87,7 @@ single-column behavior must not change.
 
 Difficulty: medium
 
-Acceptance criteria:
+Acceptance criteria: 
 
 * An export with separate `Date` and `Time` columns loads with
   the same dates as the combined form.

@@ -1,0 +1,1127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Woo Webhook Doctor - AamirTechs</title>
+<style>
+:root{--navy:#0b1f3a;--gold:#d4a72c;--bg:#f6f8fb;--ink:#1c2733;--muted:#5b6b7c;--line:#d9e1ea}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--navy);color:#fff;padding:28px 20px;border-bottom:4px solid var(--gold)}
+header .wrap{max-width:880px;margin:0 auto}
+header h1{margin:0 0 6px;font-size:1.6rem}
+header p{margin:0;color:#c8d4e4}
+main{max-width:880px;margin:24px auto;padding:0 20px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px;box-shadow:0 1px 3px rgba(11,31,58,.08)}
+label{display:block;font-weight:600;margin:14px 0 6px}
+.card>label:first-child{margin-top:0}
+textarea.small{min-height:110px}
+textarea{width:100%;min-height:180px;padding:10px;border:1px solid var(--line);border-radius:8px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.85rem}
+input[type=text],input[type=number],select{padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:.95rem;width:100%}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:4px}
+.grid label{margin:0 0 6px}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+button{background:var(--navy);color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:.95rem;cursor:pointer}
+button.alt{background:#fff;color:var(--navy);border:1px solid var(--navy)}
+button.gold{background:var(--gold);color:#0b1f3a;font-weight:600}
+pre{background:#0b1f3a;color:#eef3f9;border-radius:8px;padding:16px;overflow-x:auto;white-space:pre-wrap;word-break:break-word;min-height:60px;font-size:.85rem}
+footer{max-width:880px;margin:0 auto 32px;padding:0 20px;color:var(--muted);font-size:.9rem}
+footer a{color:var(--navy)}
+.hint{color:var(--muted);font-size:.85rem;margin-top:6px;font-weight:400}
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>Woo Webhook Doctor</h1><p>Audit a WooCommerce webhook delivery log CSV export for disabled webhooks, 5xx responses, timeouts, redirects logged as success, duplicate deliveries, orders with no delivery, and idle webhooks.</p></div></header>
+<main><div class="card">
+<label for="file">Delivery log CSV file</label>
+<input type="file" id="file" accept=".csv,text/csv">
+<label for="input">Or paste the WooCommerce webhook delivery log CSV</label>
+<textarea id="input" spellcheck="false" placeholder="Paste a WooCommerce webhook delivery log CSV here, or load the sample."></textarea>
+<label for="orders">Expected orders (optional) <span class="hint">(--orders) one order id per line, or a CSV with an Order ID column; flags orders with no delivery record</span></label>
+<textarea id="orders" class="small" spellcheck="false" placeholder="Optional. Paste the expected order ids here, or load the sample."></textarea>
+<label>Options</label>
+<div class="grid">
+<div><label for="opt-orders-format">Orders format</label><select id="opt-orders-format"><option value="txt">One id per line</option><option value="csv">CSV with Order ID column</option></select></div>
+<div><label for="opt-streak">Fail streak <span class="hint">(--fail-streak)</span></label><input type="number" id="opt-streak" step="any" value="5"></div>
+<div><label for="opt-idle">Idle days <span class="hint">(--idle-days)</span></label><input type="number" id="opt-idle" step="any" value="30"></div>
+<div><label for="opt-asof">As of date <span class="hint">(--as-of, blank means today)</span></label><input type="text" id="opt-asof" value="2026-12-02"></div>
+<div><label for="opt-format">Output <span class="hint">(--json)</span></label><select id="opt-format"><option value="text">Text</option><option value="json">JSON</option></select></div>
+</div>
+<div class="row"><button class="gold" id="run" type="button">Run check</button><button class="alt" id="sample" type="button">Load sample</button><button class="alt" id="download" type="button">Download report</button></div>
+<label for="out">Report</label>
+<pre id="out">Your report will appear here.</pre>
+</div></main>
+<footer>
+<p>Built by AamirTechs. <a href="https://aamirtechs.github.io/">All tools</a> | <a href="https://github.com/aamirtechs/woo-webhook-doctor">Source</a></p>
+<p>Privacy: this tool runs 100% in your browser, nothing is uploaded.</p>
+</footer>
+<script id="core">
+// Pure logic port of woo_webhook_doctor.py. No DOM access in this block.
+// Python semantics that differ from JavaScript defaults are mirrored
+// explicitly: str.strip/lower, int() and float() parsing (Unicode
+// decimal digits, single underscores between digits), repr() in
+// messages, format(x, "g"), sorted() code point order, strptime date
+// forms, DictReader row handling, and the csv module reader.
+// Start code points of the Unicode Nd (decimal digit) blocks; every
+// block holds the digits 0 to 9 in order. Python int() accepts any
+// of them.
+var ND_STARTS = [48, 1632, 1776, 1984, 2406, 2534, 2662, 2790, 2918,
+  3046, 3174, 3302, 3430, 3558, 3664, 3792, 3872, 4160, 4240, 6112,
+  6160, 6470, 6608, 6784, 6800, 6992, 7088, 7232, 7248, 42528, 43216,
+  43264, 43472, 43504, 43600, 44016, 65296, 66720, 68912, 69734,
+  69872, 69942, 70096, 70384, 70736, 70864, 71248, 71360, 71472,
+  71904, 72016, 72784, 73040, 73120, 73552, 92768, 92864, 93008,
+  120782, 120792, 120802, 120812, 120822, 123200, 123632, 124144,
+  125264, 130032];
+var PY_WS_CLASS = "\\t\\n\\v\\f\\r \\u001c-\\u001f\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+var PY_WS_LEAD = new RegExp("^[" + PY_WS_CLASS + "]+");
+var PY_WS_TAIL = new RegExp("[" + PY_WS_CLASS + "]+$");
+var PY_WS_RUN = new RegExp("[" + PY_WS_CLASS + "]+");
+function pyStrip(s) {
+  return String(s).replace(PY_WS_LEAD, "").replace(PY_WS_TAIL, "");
+}
+// int() strips a smaller whitespace set than str.strip(): the C0
+// separators \x1c to \x1f are not stripped by int().
+var INT_WS_CLASS = "\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+var INT_WS_LEAD = new RegExp("^[" + INT_WS_CLASS + "]+");
+var INT_WS_TAIL = new RegExp("[" + INT_WS_CLASS + "]+$");
+function pyStripInt(s) {
+  return String(s).replace(INT_WS_LEAD, "").replace(INT_WS_TAIL, "");
+}
+function pySplitWs(s) {
+  return String(s).split(PY_WS_RUN).filter(function (x) { return x !== ""; });
+}
+function pyLower(s) { return String(s).toLowerCase(); }
+function pyCasefold(s) {
+  return String(s)
+    .replace(/ß/g, "ss").replace(/ẞ/g, "ss")
+    .replace(/ﬀ/g, "ff").replace(/ﬁ/g, "fi").replace(/ﬂ/g, "fl")
+    .replace(/ﬃ/g, "ffi").replace(/ﬄ/g, "ffl")
+    .replace(/ﬅ/g, "st").replace(/ﬆ/g, "st")
+    .replace(/ς/g, "σ")
+    .toLowerCase();
+}
+function cmpPy(a, b) {
+  var aa = Array.from(a), bb = Array.from(b);
+  var n = Math.min(aa.length, bb.length);
+  for (var i = 0; i < n; i++) {
+    var x = aa[i].codePointAt(0), y = bb[i].codePointAt(0);
+    if (x !== y) return x < y ? -1 : 1;
+  }
+  return aa.length < bb.length ? -1 : (aa.length > bb.length ? 1 : 0);
+}
+function pySorted(arr) { return arr.slice().sort(cmpPy); }
+function cpLen(s) { return Array.from(s).length; }
+function truncateCp(text, width) {
+  var cps = Array.from(text);
+  if (cps.length <= width) return text;
+  return cps.slice(0, width - 3).join("") + "...";
+}
+function padRightCp(s, w) {
+  s = String(s);
+  var n = cpLen(s);
+  while (n < w) { s += " "; n++; }
+  return s;
+}
+function padLeftCp(s, w) {
+  s = String(s);
+  var n = cpLen(s);
+  while (n < w) { s = " " + s; n++; }
+  return s;
+}
+function isPyPrintable(ch) {
+  if (ch === " ") return true;
+  return !/[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Zs}]/u.test(ch);
+}
+function hexN(cp, n) {
+  var h = cp.toString(16);
+  while (h.length < n) h = "0" + h;
+  return h;
+}
+function pyRepr(s) {
+  s = String(s);
+  var quote = (s.indexOf("'") >= 0 && s.indexOf('"') < 0) ? '"' : "'";
+  var out = quote;
+  var cps = Array.from(s);
+  for (var i = 0; i < cps.length; i++) {
+    var ch = cps[i], cp = ch.codePointAt(0);
+    if (ch === "\\") out += "\\\\";
+    else if (ch === quote) out += "\\" + quote;
+    else if (ch === "\n") out += "\\n";
+    else if (ch === "\r") out += "\\r";
+    else if (ch === "\t") out += "\\t";
+    else if (isPyPrintable(ch)) out += ch;
+    else if (cp < 0x100) out += "\\x" + hexN(cp, 2);
+    else if (cp < 0x10000) out += "\\u" + hexN(cp, 4);
+    else out += "\\U" + hexN(cp, 8);
+  }
+  return out + quote;
+}
+function ndValue(cp) {
+  for (var i = 0; i < ND_STARTS.length; i++) {
+    var start = ND_STARTS[i];
+    if (cp < start) return -1;
+    if (cp <= start + 9) return cp - start;
+  }
+  return -1;
+}
+function pyInt(text) {
+  // Mirrors Python int(str): surrounding whitespace is stripped, an
+  // optional sign, then decimal digits (any Unicode Nd digit) with
+  // single underscores allowed between digits. Returns a BigInt, or
+  // null when Python would raise ValueError.
+  if (text === null || text === undefined) return null;
+  var t = pyStripInt(String(text));
+  if (!t) return null;
+  var sign = 1n;
+  if (t[0] === "+" || t[0] === "-") {
+    if (t[0] === "-") sign = -1n;
+    t = t.slice(1);
+  }
+  if (!t) return null;
+  var cps = Array.from(t);
+  var value = 0n, digits = 0, prevDigit = false;
+  for (var i = 0; i < cps.length; i++) {
+    var ch = cps[i];
+    if (ch === "_") {
+      if (!prevDigit) return null;
+      prevDigit = false;
+      continue;
+    }
+    var v = ndValue(ch.codePointAt(0));
+    if (v < 0) return null;
+    value = value * 10n + BigInt(v);
+    digits++;
+    prevDigit = true;
+  }
+  if (!prevDigit || digits === 0) return null;
+  if (digits > 4300) return null;
+  return sign * value;
+}
+function isLeap(y) { return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0; }
+var MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+function validDate(y, mo, d) {
+  if (y < 1 || y > 9999 || mo < 1 || mo > 12 || d < 1) return false;
+  var dim = MONTH_DAYS[mo - 1] + (mo === 2 && isLeap(y) ? 1 : 0);
+  return d <= dim;
+}
+function daysFromCivil(y, m, d) {
+  var yy = m <= 2 ? y - 1 : y;
+  var era = Math.floor(yy / 400);
+  var yoe = yy - era * 400;
+  var mp = (m + 9) % 12;
+  var doy = Math.floor((153 * mp + 2) / 5) + d - 1;
+  var doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return era * 146097 + doe - 719468;
+}
+// CSV parsing with CPython csv module semantics (lenient quoting, CR, LF or
+// CRLF row endings, quotes only special at the start of a field). A blank
+// line yields an empty row, like the csv module. Each row also reports
+// whether a field exceeded the csv module field limit of 131072
+// characters, which the CLI surfaces as a fatal error when that row is
+// read.
+var CSV_FIELD_LIMIT = 131072;
+function parseCsvRows(text) {
+  text = String(text);
+  var rows = [], row = [], field = "";
+  var state = 0; // 0 = start of field, 1 = in field, 2 = in quoted field, 3 = quote seen in quoted field
+  var skipLF = false;
+  function endField() { row.push(field); field = ""; }
+  function endRow() {
+    if (row.length === 0 && field === "" && state === 0) {
+      rows.push({ cells: [], tooLarge: false });
+    } else {
+      endField();
+      var tooLarge = row.some(function (c) { return cpLen(c) > CSV_FIELD_LIMIT; });
+      rows.push({ cells: row, tooLarge: tooLarge });
+    }
+    row = [];
+  }
+  for (var i = 0; i < text.length; i++) {
+    var ch = text[i];
+    if (skipLF) { skipLF = false; if (ch === "\n") continue; }
+    if (state === 2) {
+      if (ch === '"') state = 3;
+      else field += ch;
+      continue;
+    }
+    if (state === 3) {
+      if (ch === '"') { field += '"'; state = 2; continue; }
+      state = 1;
+    }
+    if (ch === ",") { endField(); state = 0; continue; }
+    if (ch === "\r" || ch === "\n") {
+      endRow(); state = 0;
+      if (ch === "\r") skipLF = true;
+      continue;
+    }
+    if (state === 0 && ch === '"') { state = 2; continue; }
+    field += ch; state = 1;
+  }
+  if (state !== 0 || row.length > 0 || field !== "") endRow();
+  return rows;
+}
+// Exact decimal expansion of a finite double, so float formatting can
+// round half to even on the exact binary value like CPython does.
+// Returns {neg, digits, k} with value = digits * 10^k, or null for
+// zero, Infinity and NaN.
+function exactDecimal(x) {
+  if (!isFinite(x) || x === 0) return null;
+  var neg = x < 0;
+  var buf = new DataView(new ArrayBuffer(8));
+  buf.setFloat64(0, Math.abs(x));
+  var bits = buf.getBigUint64(0);
+  var expBits = Number((bits >> 52n) & 0x7ffn);
+  var frac = bits & ((1n << 52n) - 1n);
+  var mant, e;
+  if (expBits === 0) { mant = frac; e = -1074; }
+  else { mant = frac | (1n << 52n); e = expBits - 1075; }
+  var digits, k;
+  if (e >= 0) {
+    digits = (mant << BigInt(e)).toString();
+    k = 0;
+  } else {
+    digits = (mant * (5n ** BigInt(-e))).toString();
+    k = e;
+  }
+  // Strip trailing zeros; they do not change the value.
+  var trimmed = digits.replace(/0+$/, "");
+  k += digits.length - trimmed.length;
+  return { neg: neg, digits: trimmed, k: k };
+}
+// Round a digit string to prec significant digits, half to even.
+function roundSig(digits, k, prec) {
+  if (digits.length <= prec) return { digits: digits, k: k };
+  var kept = digits.slice(0, prec);
+  var rest = digits.slice(prec);
+  k += rest.length;
+  var roundUp = false;
+  if (rest[0] > "5") roundUp = true;
+  else if (rest[0] === "5") {
+    if (/[1-9]/.test(rest.slice(1))) roundUp = true;
+    else if (Number(kept[prec - 1]) % 2 === 1) roundUp = true;
+  }
+  if (roundUp) {
+    var n = (BigInt(kept) + 1n).toString();
+    if (n.length > prec) { n = n.slice(0, prec); k += 1; }
+    kept = n;
+  }
+  var trimmed = kept.replace(/0+$/, "") || "0";
+  k += kept.length - trimmed.length;
+  return { digits: trimmed, k: k };
+}
+// Python format(x, "g") with the default precision of 6.
+function formatG(x) {
+  if (Number.isNaN(x)) return "nan";
+  if (x === Infinity) return "inf";
+  if (x === -Infinity) return "-inf";
+  if (x === 0) return (1 / x < 0) ? "-0" : "0";
+  var dec = exactDecimal(x);
+  var r = roundSig(dec.digits, dec.k, 6);
+  var digits = r.digits, k = r.k;
+  var exp10 = digits.length - 1 + k; // value = d.ddd * 10^exp10
+  var out;
+  if (exp10 >= -4 && exp10 < 6) {
+    if (k >= 0) {
+      out = digits + "0".repeat(k);
+    } else if (digits.length + k > 0) {
+      out = digits.slice(0, digits.length + k) + "." + digits.slice(digits.length + k);
+    } else {
+      out = "0." + "0".repeat(-(digits.length + k)) + digits;
+    }
+  } else {
+    var mant = digits[0] + (digits.length > 1 ? "." + digits.slice(1) : "");
+    var e = String(Math.abs(exp10));
+    if (e.length < 2) e = "0" + e;
+    out = mant + "e" + (exp10 < 0 ? "-" : "+") + e;
+  }
+  return (dec.neg ? "-" : "") + out;
+}
+// Python "%.<places>f" formatting: fixed point, half to even.
+function fmtFixed(x, places) {
+  if (Number.isNaN(x)) return "nan";
+  if (x === Infinity) return "inf";
+  if (x === -Infinity) return "-inf";
+  var neg = x < 0 || (x === 0 && 1 / x < 0);
+  if (x === 0) return (neg ? "-" : "") + "0" + (places ? "." + "0".repeat(places) : "");
+  var dec = exactDecimal(x);
+  // Scale so the last kept digit sits at 10^-places.
+  var shift = dec.k + places;
+  var digits;
+  if (shift >= 0) {
+    digits = dec.digits + "0".repeat(shift);
+  } else {
+    var keep = dec.digits.length + shift;
+    if (keep <= 0) {
+      // Everything rounds away unless the first dropped digit, which
+      // sits at the 10^-places-1 position or lower, forces a round up.
+      var firstDropped = keep === 0 ? dec.digits[0] : "0";
+      var restDropped = keep === 0 ? dec.digits.slice(1) : dec.digits;
+      digits = (firstDropped > "5" ||
+        (firstDropped === "5" && /[1-9]/.test(restDropped))) ? "1" : "0";
+    } else {
+      var r = roundSig(dec.digits, dec.k, keep);
+      digits = r.digits + "0".repeat(Math.max(0, r.k + places));
+      if (r.k + places < 0) digits = digits.slice(0, digits.length + r.k + places) || "0";
+    }
+  }
+  digits = digits.replace(/^0+(?=\d)/, "");
+  var out;
+  if (places === 0) {
+    out = digits;
+  } else {
+    while (digits.length <= places) digits = "0" + digits;
+    out = digits.slice(0, digits.length - places) + "." + digits.slice(digits.length - places);
+  }
+  return (neg ? "-" : "") + out;
+}
+// Python round(x, places): half to even on the exact value, returned
+// as the nearest double to the rounded decimal.
+function roundDecimal(x, places) {
+  if (!isFinite(x) || x === 0) return x;
+  return Number(fmtFixed(x, places));
+}
+// Python repr(float), as used by json.dumps: shortest round-trip
+// digits, scientific notation below 1e-4 or at 1e16 and above.
+function pyFloatRepr(x) {
+  if (Number.isNaN(x)) return "NaN";
+  if (x === Infinity) return "Infinity";
+  if (x === -Infinity) return "-Infinity";
+  if (x === 0) return (1 / x < 0) ? "-0.0" : "0.0";
+  var neg = x < 0;
+  var s = String(Math.abs(x));
+  var digits, exp10; // value = d.ddd * 10^exp10, digits without dot
+  var ePos = s.indexOf("e");
+  if (ePos >= 0) {
+    exp10 = parseInt(s.slice(ePos + 1), 10);
+    digits = s.slice(0, ePos).replace(".", "");
+  } else if (s.indexOf(".") >= 0) {
+    var intPart = s.slice(0, s.indexOf("."));
+    var fracPart = s.slice(s.indexOf(".") + 1);
+    if (intPart !== "0") {
+      exp10 = intPart.length - 1;
+      digits = intPart + fracPart;
+    } else {
+      var zeros = 0;
+      while (fracPart[zeros] === "0") zeros++;
+      exp10 = -(zeros + 1);
+      digits = fracPart.slice(zeros);
+    }
+  } else {
+    exp10 = s.length - 1;
+    digits = s;
+  }
+  digits = digits.replace(/0+$/, "") || "0";
+  var out;
+  if (exp10 >= -4 && exp10 < 16) {
+    var k = exp10 - (digits.length - 1);
+    if (k >= 0) out = digits + "0".repeat(k) + ".0";
+    else if (digits.length + k > 0) out = digits.slice(0, digits.length + k) + "." + digits.slice(digits.length + k);
+    else out = "0." + "0".repeat(-(digits.length + k)) + digits;
+  } else {
+    var mant = digits[0] + (digits.length > 1 ? "." + digits.slice(1) : "");
+    var e = String(Math.abs(exp10));
+    if (e.length < 2) e = "0" + e;
+    out = mant + "e" + (exp10 < 0 ? "-" : "+") + e;
+  }
+  return (neg ? "-" : "") + out;
+}
+// Python float(str): surrounding whitespace, an optional sign, then
+// inf/infinity/nan or a decimal number. Digits may be any Unicode
+// decimal digit, with single underscores between digits. Returns the
+// double, or null when Python would raise ValueError.
+function pyFloatParse(text) {
+  if (text === null || text === undefined) return null;
+  var t = pyStripInt(String(text));
+  if (!t) return null;
+  var sign = 1;
+  if (t[0] === "+" || t[0] === "-") {
+    if (t[0] === "-") sign = -1;
+    t = t.slice(1);
+  }
+  var lower = t.toLowerCase();
+  if (lower === "inf" || lower === "infinity") return sign * Infinity;
+  if (lower === "nan") return NaN;
+  // Validate and normalize each digit run.
+  function digitRun(s, allowEmpty) {
+    if (s === "") return allowEmpty ? "" : null;
+    var cps = Array.from(s), out = "", prevDigit = false;
+    for (var i = 0; i < cps.length; i++) {
+      if (cps[i] === "_") {
+        if (!prevDigit) return null;
+        prevDigit = false;
+        continue;
+      }
+      var v = ndValue(cps[i].codePointAt(0));
+      if (v < 0) return null;
+      out += String(v);
+      prevDigit = true;
+    }
+    return prevDigit ? out : null;
+  }
+  var mant = t, exp = null;
+  // The exponent marker is the first e/E; digit runs cannot contain it.
+  var firstE = -1;
+  var cpsAll = Array.from(t);
+  for (var i = 0; i < cpsAll.length; i++) {
+    if (cpsAll[i] === "e" || cpsAll[i] === "E") { firstE = i; break; }
+  }
+  if (firstE >= 0) {
+    mant = cpsAll.slice(0, firstE).join("");
+    var expText = cpsAll.slice(firstE + 1).join("");
+    var expSign = "";
+    if (expText[0] === "+" || expText[0] === "-") {
+      expSign = expText[0];
+      expText = expText.slice(1);
+    }
+    exp = digitRun(expText, false);
+    if (exp === null) return null;
+    exp = expSign + exp;
+  }
+  var intPart, fracPart = null;
+  var dot = mant.indexOf(".");
+  if (dot >= 0) {
+    intPart = mant.slice(0, dot);
+    fracPart = mant.slice(dot + 1);
+    if (fracPart.indexOf(".") >= 0) return null;
+  } else {
+    intPart = mant;
+  }
+  var intDigits = digitRun(intPart, fracPart !== null);
+  if (intDigits === null) return null;
+  var fracDigits = "";
+  if (fracPart !== null) {
+    fracDigits = digitRun(fracPart, true);
+    if (fracDigits === null) return null;
+  }
+  if (intDigits === "" && fracDigits === "") return null;
+  var normalized = (intDigits || "0") + "." + (fracDigits || "0") +
+    (exp !== null ? "e" + exp : "");
+  return sign * Number(normalized);
+}
+// Python str.splitlines(): splits on \n, \r, \r\n, \v, \f, \x1c to
+// \x1e, \x85, \u2028 and \u2029, with no empty piece after a final
+// line boundary.
+function pySplitLines(text) {
+  text = String(text);
+  if (text === "") return [];
+  var parts = text.split(/\r\n|[\n\r\v\f\u001c\u001d\u001e\u0085\u2028\u2029]/);
+  if (/[\n\r\v\f\u001c\u001d\u001e\u0085\u2028\u2029]$/.test(text)) parts.pop();
+  return parts;
+}
+function padYear4(y) {
+  var s = String(y);
+  while (s.length < 4) s = "0" + s;
+  return s;
+}
+function pad2(n) { return (n < 10 ? "0" : "") + n; }
+function pyJsonEscape(s) {
+  var out = '"';
+  for (var i = 0; i < s.length; i++) {
+    var c = s.charCodeAt(i), ch = s[i];
+    if (ch === '"') out += '\\"';
+    else if (ch === "\\") out += "\\\\";
+    else if (ch === "\n") out += "\\n";
+    else if (ch === "\r") out += "\\r";
+    else if (ch === "\t") out += "\\t";
+    else if (ch === "\b") out += "\\b";
+    else if (ch === "\f") out += "\\f";
+    else if (c < 0x20 || c > 0x7e) {
+      var hex = c.toString(16);
+      while (hex.length < 4) hex = "0" + hex;
+      out += "\\u" + hex;
+    } else out += ch;
+  }
+  return out + '"';
+}
+function pyJson(value, ind) {
+  var pad = " ".repeat(ind), pad2 = " ".repeat(ind + 2);
+  if (value === null || value === undefined) return "null";
+  if (value === true) return "true";
+  if (value === false) return "false";
+  if (typeof value === "bigint") return value.toString();
+  if (typeof value === "number") return pyFloatRepr(value);
+  if (typeof value === "string") return pyJsonEscape(value);
+  if (Array.isArray(value)) {
+    if (!value.length) return "[]";
+    return "[\n" + value.map(function (item) {
+      return pad2 + pyJson(item, ind + 2);
+    }).join(",\n") + "\n" + pad + "]";
+  }
+  var keys = Object.keys(value);
+  if (!keys.length) return "{}";
+  return "{\n" + keys.map(function (k) {
+    return pad2 + pyJsonEscape(k) + ": " + pyJson(value[k], ind + 2);
+  }).join(",\n") + "\n" + pad + "}";
+}
+function renderJson(roles, findings, summary) {
+  var report = {
+    roles: summary.roles, findings: summary.findings,
+    errors: summary.errors, warnings: summary.warnings,
+    total_users: summary.total_users,
+    custom_roles: summary.custom_roles,
+    builtin_roles: summary.builtin_roles,
+    distinct_capabilities: summary.distinct_capabilities,
+    dangerous_capabilities: summary.dangerous_capabilities,
+    drift_added: summary.drift_added,
+    drift_removed: summary.drift_removed,
+    zero_users: summary.zero_users,
+    no_capabilities: summary.no_capabilities,
+    duplicate_display_names: summary.duplicate_display_names,
+    slug_collisions: summary.slug_collisions,
+    near_admin: summary.near_admin,
+    legacy_levels: summary.legacy_levels,
+    stale_custom_roles: summary.stale_custom_roles,
+    too_many_admins: summary.too_many_admins,
+    bad_data: summary.bad_data,
+    role_table: summary.role_table.map(function (row) {
+      return {
+        slug: row.slug, display_name: row.display_name,
+        users: row.users, caps: row.caps, core: row.core,
+        added: row.added, removed: row.removed,
+        dangerous: row.dangerous, errors: row.errors,
+        warnings: row.warnings, findings: row.findings,
+        risk: row.risk };
+    }),
+    findings: findings.map(function (f) {
+      return { subject: f.subject, rule: f.rule,
+        severity: f.severity, message: f.message };
+    })
+  };
+  return pyJson(report, 0) + "\n";
+}
+var DEFAULT_FAIL_STREAK = 5n;
+var DEFAULT_IDLE_DAYS = 30n;
+var TIMEOUT_SECONDS = 30.0;
+var TIMEOUT_CODES = new Set([0n, 408n, 504n]);
+var REDIRECT_CODES = new Set([301n, 302n]);
+var KNOWN_STATUSES = new Set(["active", "paused", "disabled"]);
+var COLUMN_ALIASES = [
+  ["webhook_id", ["webhook id", "webhook_id", "webhook", "id"]],
+  ["topic", ["topic", "webhook topic", "event"]],
+  ["delivery_url", ["delivery url", "delivery_url", "url", "endpoint", "delivery endpoint"]],
+  ["order_id", ["order id", "order_id", "order", "order number"]],
+  ["delivery_date", ["delivery date", "delivery_date", "date", "delivery time", "delivered at", "created"]],
+  ["response_code", ["http response code", "response code", "http code", "status code", "http status", "response_code"]],
+  ["duration_seconds", ["duration seconds", "duration_seconds", "duration", "duration (s)", "response time", "duration secs"]],
+  ["failure_count", ["failure count", "failure_count", "failures", "failure streak", "consecutive failures"]],
+  ["webhook_status", ["webhook status", "webhook_status", "status", "state"]]
+];
+var REQUIRED_COLUMNS = ["webhook_id", "topic", "delivery_url", "order_id",
+  "delivery_date", "response_code"];
+function InputError(message) { this.message = message; }
+// strptime with "%Y-%m-%d", optionally " %H:%M" or " %H:%M:%S". The
+// year takes exactly four digits, the other fields one or two, and
+// the whitespace in the format matches any run of whitespace.
+var PY_WS_RUN_SRC = "[" + PY_WS_CLASS + "]+";
+var DATE_TIME_RES = [
+  new RegExp("^(\\d{4})-(\\d{1,2})-(\\d{1,2})" + PY_WS_RUN_SRC + "(\\d{1,2}):(\\d{1,2}):(\\d{1,2})$"),
+  new RegExp("^(\\d{4})-(\\d{1,2})-(\\d{1,2})" + PY_WS_RUN_SRC + "(\\d{1,2}):(\\d{1,2})$"),
+  /^(\d{4})-(\d{1,2})-(\d{1,2})$/
+];
+function parseStrptimeDate(text, withTime) {
+  var count = withTime ? 3 : 1;
+  for (var i = 0; i < count; i++) {
+    var idx = withTime ? i : 2;
+    var m = DATE_TIME_RES[idx].exec(text);
+    if (!m) continue;
+    var y = +m[1], mo = +m[2], d = +m[3];
+    if (!validDate(y, mo, d)) return null;
+    if (m[4] !== undefined) {
+      var h = +m[4], mi = +m[5], s = m[6] === undefined ? 0 : +m[6];
+      if (h > 23 || mi > 59 || s > 59) return null;
+    }
+    return { y: y, mo: mo, d: d, days: daysFromCivil(y, mo, d) };
+  }
+  return null;
+}
+function isoDate(d) {
+  return padYear4(d.y) + "-" + pad2(d.mo) + "-" + pad2(d.d);
+}
+function parseDeliveryDate(value, webhookId, rowNumber, orderId) {
+  var parsed = parseStrptimeDate(pyStrip(value), true);
+  if (parsed) return parsed;
+  var where = "webhook " + webhookId;
+  if (orderId) where += " order " + orderId;
+  throw new InputError(where + ": delivery_date is not a valid ISO date " +
+    "YYYY-MM-DD: " + pyRepr(value) + " (row " + rowNumber + ")");
+}
+function parseIntCell(value, field, webhookId, rowNumber) {
+  var parsed = pyInt(pyStrip(value));
+  if (parsed === null) {
+    throw new InputError("webhook " + webhookId + ": " + field +
+      " is not a whole number: " + pyRepr(value) + " (row " + rowNumber + ")");
+  }
+  return parsed;
+}
+function parseFloatCell(value, field, webhookId, rowNumber) {
+  var parsed = pyFloatParse(pyStrip(value));
+  if (parsed === null) {
+    throw new InputError("webhook " + webhookId + ": " + field +
+      " is not a number: " + pyRepr(value) + " (row " + rowNumber + ")");
+  }
+  return parsed;
+}
+function resolveColumns(fieldnames) {
+  if (fieldnames === null) throw new InputError("CSV file has no header row");
+  var lookup = new Map();
+  fieldnames.forEach(function (raw) {
+    lookup.set(pyLower(pyStrip(raw)), raw);
+  });
+  var resolved = {};
+  COLUMN_ALIASES.forEach(function (pair) {
+    for (var i = 0; i < pair[1].length; i++) {
+      if (lookup.has(pair[1][i])) {
+        resolved[pair[0]] = lookup.get(pair[1][i]);
+        break;
+      }
+    }
+  });
+  var missing = REQUIRED_COLUMNS.filter(function (f) { return !(f in resolved); });
+  if (missing.length) {
+    throw new InputError("missing required column(s): " + missing.join(", "));
+  }
+  return resolved;
+}
+// DictReader emulation: the first row is the header even when blank,
+// blank rows are skipped without counting toward the row number,
+// short rows pad with null, extra cells collect under a null key.
+function dictRows(rows) {
+  // Returns {fieldnames, entries:[{dict, hasExtra, tooLarge}]}.
+  if (!rows.length) return { fieldnames: null, entries: [] };
+  var fieldnames = rows[0].cells;
+  var entries = [];
+  for (var i = 1; i < rows.length; i++) {
+    if (rows[i].cells.length === 0 && !rows[i].tooLarge) continue;
+    var dict = new Map();
+    fieldnames.forEach(function (name, idx) {
+      dict.set(name, idx < rows[i].cells.length ? rows[i].cells[idx] : null);
+    });
+    entries.push({
+      dict: dict,
+      hasExtra: rows[i].cells.length > fieldnames.length,
+      tooLarge: rows[i].tooLarge
+    });
+  }
+  return { fieldnames: fieldnames, headerTooLarge: rows[0].tooLarge, entries: entries };
+}
+function loadDeliveries(text) {
+  if (text.charAt(0) === "\uFEFF") text = text.slice(1);
+  var parsed = dictRows(parseCsvRows(text));
+  if (parsed.headerTooLarge) {
+    throw new InputError("field larger than field limit (131072)");
+  }
+  var columns = resolveColumns(parsed.fieldnames);
+  var deliveries = [];
+  parsed.entries.forEach(function (entry, idx) {
+    var rowNumber = idx + 2;
+    if (entry.tooLarge) {
+      throw new InputError("field larger than field limit (131072)");
+    }
+    var values = Array.from(entry.dict.values());
+    var allBlank = !entry.hasExtra && values.every(function (v) {
+      return v === null || pyStrip(String(v)) === "";
+    });
+    if (allBlank) return;
+    function cell(field) {
+      var name = columns[field];
+      if (name === undefined) return "";
+      var value = entry.dict.get(name);
+      return (value === null || value === undefined) ? "" : pyStrip(String(value));
+    }
+    var webhookId = cell("webhook_id");
+    if (!webhookId) {
+      throw new InputError("row " + rowNumber + ": webhook_id is missing");
+    }
+    var topic = cell("topic");
+    var deliveryUrl = cell("delivery_url");
+    var orderId = cell("order_id");
+    var deliveryDate = parseDeliveryDate(cell("delivery_date"), webhookId, rowNumber, orderId);
+    var responseCode = parseIntCell(cell("response_code"), "response_code", webhookId, rowNumber);
+    var durationText = cell("duration_seconds");
+    var duration = null;
+    if (durationText) {
+      duration = parseFloatCell(durationText, "duration_seconds", webhookId, rowNumber);
+    }
+    var failureText = cell("failure_count");
+    var failureCount = 0n;
+    if (failureText) {
+      failureCount = parseIntCell(failureText, "failure_count", webhookId, rowNumber);
+    }
+    var webhookStatus = pyLower(cell("webhook_status")) || "active";
+    deliveries.push({
+      webhook_id: webhookId, topic: topic, delivery_url: deliveryUrl,
+      order_id: orderId, delivery_date: deliveryDate,
+      response_code: responseCode, duration_seconds: duration,
+      failure_count: failureCount, webhook_status: webhookStatus,
+      row_number: rowNumber
+    });
+  });
+  return deliveries;
+}
+function resolveColumnsForOrders(fieldnames) {
+  if (fieldnames === null) throw new InputError("orders CSV file has no header row");
+  var lookup = new Map();
+  fieldnames.forEach(function (raw) {
+    lookup.set(pyLower(pyStrip(raw)), raw);
+  });
+  var aliases = ["order id", "order_id", "order", "order number", "id"];
+  for (var i = 0; i < aliases.length; i++) {
+    if (lookup.has(aliases[i])) return lookup.get(aliases[i]);
+  }
+  throw new InputError("orders CSV file has no Order ID column");
+}
+function loadOrders(text, isCsv) {
+  if (isCsv) {
+    var parsed = dictRows(parseCsvRows(text));
+    if (parsed.headerTooLarge) {
+      throw new InputError("field larger than field limit (131072)");
+    }
+    var column = resolveColumnsForOrders(parsed.fieldnames);
+    var ids = [];
+    parsed.entries.forEach(function (entry) {
+      if (entry.tooLarge) {
+        throw new InputError("field larger than field limit (131072)");
+      }
+      var value = entry.dict.get(column);
+      if (value !== null && value !== undefined && pyStrip(String(value))) {
+        ids.push(pyStrip(String(value)));
+      }
+    });
+    return ids;
+  }
+  return pySplitLines(text).map(pyStrip).filter(function (line) { return line !== ""; });
+}
+function isTimeout(delivery) {
+  if (TIMEOUT_CODES.has(delivery.response_code)) return true;
+  return delivery.duration_seconds !== null &&
+    delivery.duration_seconds >= TIMEOUT_SECONDS;
+}
+function auditDeliveries(deliveries, referenceDate, failStreak, idleDays, expectedOrders) {
+  var findings = [];
+  var seenEvents = new Map();
+  var health = new Map();
+  var orderIdsSeen = new Set();
+  deliveries.forEach(function (delivery) {
+    var wid = delivery.webhook_id;
+    if (!health.has(wid)) {
+      health.set(wid, {
+        webhook_id: wid, topic: delivery.topic, deliveries: 0,
+        problem_deliveries: 0, last_delivery: delivery.delivery_date,
+        max_failure_count: delivery.failure_count,
+        status: delivery.webhook_status, health: null
+      });
+    }
+    var entry = health.get(wid);
+    entry.deliveries += 1;
+    if (delivery.delivery_date.days > entry.last_delivery.days) {
+      entry.last_delivery = delivery.delivery_date;
+    }
+    if (delivery.failure_count > entry.max_failure_count) {
+      entry.max_failure_count = delivery.failure_count;
+    }
+    if (delivery.webhook_status === "disabled") entry.status = "disabled";
+    if (delivery.order_id) orderIdsSeen.add(delivery.order_id);
+    var rowProblems = 0;
+    function add(check, severity, message) {
+      findings.push({ webhook_id: wid, order_id: delivery.order_id,
+        check: check, severity: severity, message: message });
+      rowProblems += 1;
+    }
+    if (delivery.webhook_status === "disabled") {
+      add("webhook disabled", "error",
+        "webhook is disabled after " + delivery.failure_count.toString() +
+        " failure(s); deliveries will not be sent");
+    }
+    if (delivery.failure_count > failStreak) {
+      add("failure streak", "error",
+        "failure count " + delivery.failure_count.toString() +
+        " is over the " + failStreak.toString() + " streak limit");
+    }
+    if (isTimeout(delivery)) {
+      var detail = TIMEOUT_CODES.has(delivery.response_code)
+        ? "response code " + delivery.response_code.toString()
+        : "took " + formatG(delivery.duration_seconds) + " seconds";
+      add("delivery timeout", "error", "delivery timed out (" + detail + ")");
+    } else if (delivery.response_code >= 500n && delivery.response_code <= 599n) {
+      add("delivery 5xx", "error",
+        "delivery returned HTTP " + delivery.response_code.toString());
+    }
+    if (REDIRECT_CODES.has(delivery.response_code)) {
+      add("redirect logged as success", "error",
+        "delivery returned HTTP " + delivery.response_code.toString() +
+        " but was logged as delivered; the payload never reached the destination");
+    }
+    if (delivery.order_id) {
+      if (!seenEvents.has(wid)) seenEvents.set(wid, new Map());
+      var byTopic = seenEvents.get(wid);
+      if (!byTopic.has(delivery.topic)) byTopic.set(delivery.topic, new Set());
+      var seenOrders = byTopic.get(delivery.topic);
+      if (seenOrders.has(delivery.order_id)) {
+        add("duplicate delivery", "error",
+          "order " + delivery.order_id + " was already delivered for topic " + delivery.topic);
+      } else {
+        seenOrders.add(delivery.order_id);
+      }
+    }
+    var urlLower = pyLower(delivery.delivery_url);
+    if (!delivery.delivery_url ||
+        !(urlLower.indexOf("http://") === 0 || urlLower.indexOf("https://") === 0)) {
+      add("bad data", "error",
+        "delivery url is not a valid http(s) url: " + pyRepr(delivery.delivery_url));
+    }
+    if (delivery.duration_seconds !== null && delivery.duration_seconds < 0) {
+      add("bad data", "error",
+        "duration is negative: " + formatG(delivery.duration_seconds) + " seconds");
+    }
+    if (delivery.failure_count < 0n) {
+      add("bad data", "error",
+        "failure count is negative: " + delivery.failure_count.toString());
+    }
+    if (!(delivery.response_code >= 0n && delivery.response_code <= 599n)) {
+      add("bad data", "error",
+        "response code " + delivery.response_code.toString() +
+        " is outside the 0-599 range");
+    }
+    if (!KNOWN_STATUSES.has(delivery.webhook_status)) {
+      add("bad data", "error",
+        "unknown webhook status: " + pyRepr(delivery.webhook_status));
+    }
+    if (rowProblems) entry.problem_deliveries += 1;
+  });
+  health.forEach(function (entry, wid) {
+    if (entry.status === "active") {
+      var age = referenceDate.days - entry.last_delivery.days;
+      if (BigInt(age) > idleDays) {
+        findings.push({ webhook_id: wid, order_id: "", check: "idle webhook",
+          severity: "warning",
+          message: "webhook has had no delivery in " + age + " days, over the " +
+            idleDays.toString() + " day idle threshold (last delivery " +
+            isoDate(entry.last_delivery) + ")" });
+      }
+    }
+  });
+  if (expectedOrders && expectedOrders.length) {
+    expectedOrders.forEach(function (orderId) {
+      if (!orderIdsSeen.has(orderId)) {
+        findings.push({ webhook_id: "", order_id: orderId,
+          check: "order with no delivery", severity: "error",
+          message: "order " + orderId + " has no delivery record in the log" });
+      }
+    });
+  }
+  health.forEach(function (entry) {
+    if (entry.status === "disabled") entry.health = "disabled";
+    else if (entry.problem_deliveries) entry.health = "degraded";
+    else if (BigInt(referenceDate.days - entry.last_delivery.days) > idleDays) entry.health = "idle";
+    else entry.health = "healthy";
+  });
+  return { findings: findings, health: Array.from(health.values()) };
+}
+function summarizeChecks(findings) {
+  var table = new Map();
+  findings.forEach(function (finding) {
+    if (!table.has(finding.check)) table.set(finding.check, { error: 0, warning: 0 });
+    table.get(finding.check)[finding.severity] += 1;
+  });
+  return table;
+}
+function formatText(source, deliveries, findings, health, referenceDate, failStreak, idleDays) {
+  var errors = findings.filter(function (f) { return f.severity === "error"; }).length;
+  var warnings = findings.filter(function (f) { return f.severity === "warning"; }).length;
+  var lines = [];
+  lines.push("WooCommerce webhook delivery audit: " + source);
+  lines.push("Reference date: " + isoDate(referenceDate) + " (fail streak: " +
+    failStreak.toString() + ", idle threshold: " + idleDays.toString() + " days)");
+  lines.push("");
+  lines.push("Deliveries: " + deliveries.length + " total across " + health.length + " webhook(s)");
+  var topics = pySorted(Array.from(new Set(
+    deliveries.map(function (d) { return d.topic; }).filter(function (t) { return t !== ""; }))));
+  if (topics.length) lines.push("Topics: " + topics.join(", "));
+  lines.push("");
+  lines.push("Findings: " + findings.length + " (" + errors + " errors, " + warnings + " warnings)");
+  lines.push("");
+  if (health.length) {
+    lines.push("Webhook health:");
+    lines.push(padRightCp("Webhook", 12) + " " + padRightCp("Topic", 16) + " " +
+      padLeftCp("Deliveries", 10) + " " + padLeftCp("Problems", 8) + " " +
+      padLeftCp("Last delivery", 13) + " " + padLeftCp("Failures", 8) + " " +
+      padRightCp("Status", 9) + " " + padRightCp("Health", 9));
+    health.forEach(function (entry) {
+      lines.push(padRightCp(entry.webhook_id, 12) + " " +
+        padRightCp(entry.topic, 16) + " " +
+        padLeftCp(entry.deliveries, 10) + " " +
+        padLeftCp(entry.problem_deliveries, 8) + " " +
+        padLeftCp(isoDate(entry.last_delivery), 13) + " " +
+        padLeftCp(entry.max_failure_count.toString(), 8) + " " +
+        padRightCp(entry.status, 9) + " " +
+        padRightCp(entry.health, 9));
+    });
+    lines.push("");
+  }
+  var table = summarizeChecks(findings);
+  if (table.size) {
+    lines.push(padRightCp("Check", 28) + " " + padLeftCp("Errors", 6) + " " + padLeftCp("Warnings", 8));
+    pySorted(Array.from(table.keys())).forEach(function (check) {
+      var row = table.get(check);
+      lines.push(padRightCp(check, 28) + " " + padLeftCp(row.error, 6) + " " + padLeftCp(row.warning, 8));
+    });
+    lines.push("");
+  }
+  if (findings.length) {
+    lines.push("Findings:");
+    findings.forEach(function (finding) {
+      var target;
+      if (finding.webhook_id) {
+        target = "webhook " + finding.webhook_id;
+        if (finding.order_id) target += " order " + finding.order_id;
+      } else if (finding.order_id) {
+        target = "order " + finding.order_id;
+      } else {
+        target = "audit";
+      }
+      lines.push("[" + finding.severity + "] " + target + ": " + finding.message);
+    });
+  }
+  return lines.join("\n") + "\n";
+}
+function formatJson(source, deliveries, findings, health, referenceDate, failStreak, idleDays) {
+  var errors = findings.filter(function (f) { return f.severity === "error"; }).length;
+  var warnings = findings.filter(function (f) { return f.severity === "warning"; }).length;
+  var report = {
+    source: source,
+    reference_date: isoDate(referenceDate),
+    fail_streak: failStreak,
+    idle_days: idleDays,
+    total_deliveries: BigInt(deliveries.length),
+    webhook_count: BigInt(health.length),
+    error_count: BigInt(errors),
+    warning_count: BigInt(warnings),
+    webhooks: health.map(function (entry) {
+      return {
+        webhook_id: entry.webhook_id, topic: entry.topic,
+        deliveries: BigInt(entry.deliveries),
+        problem_deliveries: BigInt(entry.problem_deliveries),
+        last_delivery: isoDate(entry.last_delivery),
+        max_failure_count: entry.max_failure_count,
+        status: entry.status, health: entry.health
+      };
+    }),
+    findings: findings.map(function (f) {
+      return { webhook_id: f.webhook_id, order_id: f.order_id, check: f.check,
+        severity: f.severity, message: f.message };
+    })
+  };
+  return pyJson(report, 0) + "\n";
+}
+function parseIntOption(v, defVal, flagName) {
+  if (v === undefined || v === null || v === "") return { value: defVal };
+  var raw = String(v);
+  var parsed = pyInt(raw);
+  if (parsed === null) {
+    return { error: "ERROR: argument " + flagName + ": invalid int value: " + pyRepr(raw) + "\n" };
+  }
+  return { value: parsed };
+}
+window.runTool = function (csvText, options) {
+  options = options || {};
+  var failStreak = parseIntOption(options.failStreak, DEFAULT_FAIL_STREAK, "--fail-streak");
+  if (failStreak.error) return failStreak.error;
+  var idleDays = parseIntOption(options.idleDays, DEFAULT_IDLE_DAYS, "--idle-days");
+  if (idleDays.error) return idleDays.error;
+  var referenceDate;
+  if (options.asOf === undefined || options.asOf === null || options.asOf === "") {
+    var now = new Date();
+    referenceDate = { y: now.getFullYear(), mo: now.getMonth() + 1, d: now.getDate(),
+      days: daysFromCivil(now.getFullYear(), now.getMonth() + 1, now.getDate()) };
+  } else {
+    referenceDate = parseStrptimeDate(String(options.asOf), false);
+    if (referenceDate === null) {
+      return "ERROR: --as-of is not a valid date YYYY-MM-DD: " +
+        pyRepr(String(options.asOf)) + "\n";
+    }
+  }
+  if (failStreak.value < 0n) return "ERROR: --fail-streak must be 0 or more\n";
+  if (idleDays.value < 0n) return "ERROR: --idle-days must be 0 or more\n";
+  var source = (options.source === undefined || options.source === null)
+    ? "stdin" : String(options.source);
+  try {
+    var deliveries = loadDeliveries(csvText || "");
+    var expectedOrders = null;
+    if (options.ordersText !== undefined && options.ordersText !== null) {
+      expectedOrders = loadOrders(String(options.ordersText),
+        options.ordersFormat === "csv");
+    }
+    var result = auditDeliveries(deliveries, referenceDate,
+      failStreak.value, idleDays.value, expectedOrders);
+    if (options.json) {
+      return formatJson(source, deliveries, result.findings, result.health,
+        referenceDate, failStreak.value, idleDays.value);
+    }
+    return formatText(source, deliveries, result.findings, result.health,
+      referenceDate, failStreak.value, idleDays.value);
+  } catch (e) {
+    if (e instanceof InputError) return "ERROR: " + e.message + "\n";
+    throw e;
+  }
+};
+</script>
+<script>
+var SAMPLE = "Webhook ID,Topic,Delivery URL,Order ID,Delivery Date,HTTP Response Code,Duration Seconds,Failure Count,Webhook Status\nwh_1,order.created,https://hooks.example.com/orders,5001,2026-11-28 10:00:00,200,1.2,0,active\nwh_1,order.created,https://hooks.example.com/orders,5002,2026-11-29 11:30:00,200,0.8,0,active\nwh_1,order.created,https://hooks.example.com/orders,5003,2026-11-30 09:15:00,500,2.5,1,active\nwh_1,order.created,https://hooks.example.com/orders,5004,2026-11-30 09:20:00,301,0.9,0,active\nwh_1,order.created,https://hooks.example.com/orders,5005,2026-12-01 08:05:00,0,45.0,2,active\nwh_1,order.created,https://hooks.example.com/orders,5001,2026-12-01 08:10:00,200,1.1,0,active\nwh_2,order.updated,https://hooks.example.com/updates,5006,2026-11-25 14:00:00,200,1.0,6,active\nwh_2,order.updated,https://hooks.example.com/updates,5007,2026-11-26 14:30:00,200,1.0,7,disabled\nwh_3,customer.created,https://hooks.example.com/customers,,2026-10-15 12:00:00,200,1.3,0,active\nwh_1,order.created,not-a-url,5008,2026-12-01 09:00:00,200,1.0,0,active\n";
+var SAMPLE_ORDERS = "5001\n5002\n5003\n5004\n5005\n5006\n5007\n5008\n5009\n5010\n";
+var inputEl = document.getElementById("input");
+var ordersEl = document.getElementById("orders");
+var outEl = document.getElementById("out");
+var formatEl = document.getElementById("opt-format");
+var lastReport = "";
+function readFileInto(el, input) {
+  input.addEventListener("change", function (ev) {
+    var f = ev.target.files && ev.target.files[0];
+    if (!f) return;
+    var reader = new FileReader();
+    reader.onload = function () { el.value = String(reader.result || ""); };
+    reader.readAsText(f);
+  });
+}
+readFileInto(inputEl, document.getElementById("file"));
+function runNow() {
+  var options = {
+    failStreak: document.getElementById("opt-streak").value,
+    idleDays: document.getElementById("opt-idle").value,
+    asOf: document.getElementById("opt-asof").value,
+    ordersText: ordersEl.value === "" ? null : ordersEl.value,
+    ordersFormat: document.getElementById("opt-orders-format").value,
+    json: formatEl.value === "json"
+  };
+  try {
+    lastReport = window.runTool(inputEl.value, options);
+    outEl.textContent = lastReport;
+  } catch (e) {
+    lastReport = "ERROR: " + e.message + "\n";
+    outEl.textContent = lastReport;
+  }
+}
+document.getElementById("sample").addEventListener("click", function () {
+  inputEl.value = SAMPLE;
+  ordersEl.value = SAMPLE_ORDERS;
+});
+document.getElementById("run").addEventListener("click", runNow);
+document.getElementById("download").addEventListener("click", function () {
+  var text = lastReport || outEl.textContent;
+  var blob = new Blob([text], { type: "text/plain" });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement("a");
+  a.href = url;
+  a.download = formatEl.value === "json" ? "woo-webhook-report.json" : "woo-webhook-report.txt";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+});
+inputEl.value = SAMPLE;
+ordersEl.value = SAMPLE_ORDERS;
+runNow();
+</script>
+</body>
+</html>
