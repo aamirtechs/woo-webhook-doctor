@@ -657,7 +657,7 @@ function parseIntCell(value, field, webhookId, rowNumber) {
 }
 function parseFloatCell(value, field, webhookId, rowNumber) {
   var parsed = pyFloatParse(pyStrip(value));
-  if (parsed === null) {
+  if (!Number.isFinite(parsed)) {
     throw new InputError("webhook " + webhookId + ": " + field +
       " is not a number: " + pyRepr(value) + " (row " + rowNumber + ")");
   }

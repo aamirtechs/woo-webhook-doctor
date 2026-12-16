@@ -51,6 +51,12 @@ def checks(findings):
 
 
 class TestLoading(unittest.TestCase):
+    def test_nonfinite_duration(self):
+        for raw in ("NaN", "inf", "-Infinity", "1e999"):
+            with self.subTest(raw=raw):
+                with self.assertRaisesRegex(InputError, "duration_seconds"):
+                    load_deliveries(csv_text([one_delivery(duration=raw)]))
+
     def test_loads_sample_rows(self):
         deliveries = load_deliveries(SAMPLE.read_text())
         self.assertEqual(len(deliveries), 10)
