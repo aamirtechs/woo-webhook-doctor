@@ -91,6 +91,7 @@ import argparse
 import csv
 import io
 import json
+import math
 import sys
 from datetime import date, datetime
 from pathlib import Path
@@ -201,7 +202,10 @@ def parse_float(value, field, webhook_id, row_number):
     """Parse a decimal cell, raising InputError on bad input."""
     text = value.strip()
     try:
-        return float(text)
+        number = float(text)
+        if not math.isfinite(number):
+            raise ValueError
+        return number
     except ValueError:
         raise InputError(
             f"webhook {webhook_id}: {field} is not a number: "
